@@ -1,0 +1,130 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flight-price-agent
+  namespace: flight-agent
+  labels:
+    app: flight-price-agent
+spec:
+  # Intentionally 1 replica – the @Scheduled cron must not double-fire.
+  # To scale, first introduce ShedLock + MongoDB distributed lock.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: flight-price-agent
+  template:
+    metadata:
+      labels:
+        app: flight-price-agent
+      annotations:
+        # Bump this value to force a pod rollout when ConfigMap content changes.
+        configmap-version: "1"
+    spec:
+      serviceAccountName: flight-agent-sa   # Workload Identity SA (for Vertex AI)
+
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        fsGroup: 1001
+
+      containers:
+        - name: flight-price-agent
+          # Replace with your actual Artifact Registry image path and tag.
+          # Format: REGION-docker.pkg.dev/PROJECT_ID/REPO/IMAGE:TAG
+          image: us-central1-docker.pkg.dev/YOUR_GCP_PROJECT_ID/flight-agent/flight-price-agent:latest
+          imagePullPolicy: Always
+
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+
+          env:
+            # ── From ConfigMap ──────────────────────────────────────────────
+            - name: GCP_PROJECT_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: flight-agent-config
+                  key: GCP_PROJECT_ID
+            - name: SPRING_PROFILES_ACTIVE
+              valueFrom:
+                configMapKeyRef:
+                  name: flight-agent-config
+                  key: SPRING_PROFILES_ACTIVE
+            - name: SERVER_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: flight-agent-config
+                  key: SERVER_PORT
+            - name: FLIGHTAGENT_CHECK_CRON
+              valueFrom:
+                configMapKeyRef:
+                  name: flight-agent-config
+                  key: FLIGHTAGENT_CHECK_CRON
+            - name: MONGODB_DATABASE
+              valueFrom:
+                configMapKeyRef:
+                  name: flight-agent-config
+                  key: MONGODB_DATABASE
+            - name: SPRING_AI_VERTEX_AI_GEMINI_LOCATION
+              valueFrom:
+                configMapKeyRef:
+                  name: flight-agent-config
+                  key: SPRING_AI_VERTEX_AI_GEMINI_LOCATION
+
+          # ── All keys from the Secret injected as env vars ────────────────
+          # Matches the order-service pattern: MONGODB_URI, SMTP_*, DUFFEL_API_KEY
+          # are all picked up by Spring automatically via ${VAR_NAME} in application.yml.
+          envFrom:
+            - secretRef:
+                name: flight-agent-secrets
+
+          volumeMounts:
+            # /tmp is the writable scratch space for npx cache and JVM temp files.
+            # HOME=/tmp is set in the Dockerfile so npx can write its cache there.
+            - name: tmp-dir
+              mountPath: /tmp
+
+          resources:
+            requests:
+              memory: "768Mi"    # Spring Boot idle ~256Mi + npx cold-start ~80Mi + headroom
+              cpu: "500m"
+            limits:
+              memory: "1536Mi"   # Gemini response parsing can spike
+              cpu: "2000m"
+
+          # Spring Boot is slow to start: JVM + Spring context + npx subprocess + Vertex AI.
+          # Give it up to 150 seconds before the kubelet decides it's broken.
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            failureThreshold: 12   # 30 + (12 × 10) = 150s total window
+            successThreshold: 1
+
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            periodSeconds: 10
+            failureThreshold: 3
+            successThreshold: 1
+            timeoutSeconds: 5
+
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            periodSeconds: 30
+            failureThreshold: 3
+            successThreshold: 1
+            timeoutSeconds: 10
+
+      volumes:
+        - name: tmp-dir
+          emptyDir: {}    # ephemeral, writable; lost on pod restart (fine for caches)
+
+      terminationGracePeriodSeconds: 60

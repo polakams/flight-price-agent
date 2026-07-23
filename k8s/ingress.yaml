@@ -1,0 +1,64 @@
+# GKE Ingress for external HTTPS access from the Polakams portal.
+#
+# Prerequisites (run once before applying this file):
+#   1. Reserve a static global IP:
+#      gcloud compute addresses create flight-agent-ip --global
+#
+#   2. Note the IP address:
+#      gcloud compute addresses describe flight-agent-ip --global --format='value(address)'
+#
+#   3. Create a DNS A record: flight-agent.polakams.com → <IP from step 2>
+#
+#   4. Apply this file — the ManagedCertificate provisions automatically
+#      (takes 10–30 minutes after DNS propagates):
+#      kubectl apply -f k8s/ingress.yaml
+#
+# Replace "flight-agent.polakams.com" with your actual hostname everywhere below.
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: flight-price-agent-ingress
+  namespace: flight-agent
+  annotations:
+    kubernetes.io/ingress.class: "gce"
+    kubernetes.io/ingress.global-static-ip-name: "flight-agent-ip"
+    networking.gke.io/managed-certificates: "flight-agent-cert"
+    networking.gke.io/v1beta1.FrontendConfig: "flight-agent-frontend-config"
+  labels:
+    app: flight-price-agent
+spec:
+  rules:
+    - host: flight-agent.polakams.com    # <-- REPLACE with your actual domain
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: flight-price-agent
+                port:
+                  number: 80
+
+---
+# Google-managed TLS certificate – no cert-manager required.
+apiVersion: networking.gke.io/v1
+kind: ManagedCertificate
+metadata:
+  name: flight-agent-cert
+  namespace: flight-agent
+spec:
+  domains:
+    - flight-agent.polakams.com    # <-- REPLACE with your actual domain
+
+---
+# Force all HTTP → HTTPS redirects.
+apiVersion: networking.gke.io/v1beta1
+kind: FrontendConfig
+metadata:
+  name: flight-agent-frontend-config
+  namespace: flight-agent
+spec:
+  redirectToHttps:
+    enabled: true
+    responseCodeName: MOVED_PERMANENTLY_DEFAULT

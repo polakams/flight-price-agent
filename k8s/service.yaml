@@ -1,0 +1,23 @@
+# ClusterIP Service – for internal calls within the same GKE cluster.
+#
+# If the Polakams portal runs in the same cluster, call the agent at:
+#   http://flight-price-agent.flight-agent.svc.cluster.local/api/watches
+#
+# For external access, deploy k8s/ingress.yaml alongside this service.
+# Alternatively, change type to LoadBalancer for a quick public IP (no HTTPS).
+apiVersion: v1
+kind: Service
+metadata:
+  name: flight-price-agent
+  namespace: flight-agent
+  labels:
+    app: flight-price-agent
+spec:
+  type: ClusterIP
+  selector:
+    app: flight-price-agent
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80           # cluster-internal port
+      targetPort: 8080   # container port

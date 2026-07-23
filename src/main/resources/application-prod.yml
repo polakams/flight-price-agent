@@ -1,0 +1,28 @@
+# Production profile – activated when SPRING_PROFILES_ACTIVE=prod
+# MongoDB Atlas connection is already configured in application.yml via
+# MONGODB_URI / MONGODB_DATABASE env vars. This profile only adds
+# Kubernetes-specific Actuator probes and npx cache path for the container.
+
+# Expose liveness and readiness as separate sub-paths so the Kubernetes
+# startupProbe / readinessProbe / livenessProbe in deployment.yaml work correctly.
+management:
+  health:
+    probes:
+      enabled: true
+  endpoint:
+    health:
+      show-details: always
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+spring:
+  ai:
+    mcp:
+      client:
+        stdio:
+          connections:
+            flights:
+              command: google-flights-mcp
+              args: []

@@ -1,0 +1,67 @@
+steps:
+  # Step 1: Build the Docker image.
+  # Uses --cache-from to reuse the previous layer cache and speed up builds.
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'build-image'
+    args:
+      - 'build'
+      - '--tag'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/flight-price-agent:${SHORT_SHA}'
+      - '--tag'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/flight-price-agent:latest'
+      - '--cache-from'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/flight-price-agent:latest'
+      - '.'
+
+  # Step 2: Push both tags (SHA-pinned and latest) to Artifact Registry.
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'push-image'
+    waitFor: ['build-image']
+    args:
+      - 'push'
+      - '--all-tags'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/flight-price-agent'
+
+  # Step 3: Update the Deployment to use the exact SHA-tagged image.
+  # Using the SHA (not :latest) ensures rollbacks are deterministic.
+  - name: 'gcr.io/cloud-builders/kubectl'
+    id: 'deploy'
+    waitFor: ['push-image']
+    env:
+      - 'CLOUDSDK_COMPUTE_REGION=${_REGION}'
+      - 'CLOUDSDK_CONTAINER_CLUSTER=${_CLUSTER}'
+    args:
+      - 'set'
+      - 'image'
+      - 'deployment/flight-price-agent'
+      - 'flight-price-agent=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/flight-price-agent:${SHORT_SHA}'
+      - '--namespace=flight-agent'
+
+  # Step 4: Wait for the rollout to complete.
+  # The build fails if pods don't become ready within 5 minutes.
+  - name: 'gcr.io/cloud-builders/kubectl'
+    id: 'verify-rollout'
+    waitFor: ['deploy']
+    env:
+      - 'CLOUDSDK_COMPUTE_REGION=${_REGION}'
+      - 'CLOUDSDK_CONTAINER_CLUSTER=${_CLUSTER}'
+    args:
+      - 'rollout'
+      - 'status'
+      - 'deployment/flight-price-agent'
+      - '--namespace=flight-agent'
+      - '--timeout=300s'
+
+# Substitution defaults – override with --substitutions on the trigger.
+substitutions:
+  _REGION: us-central1
+  _REPO: flight-agent
+  _CLUSTER: flight-agent-cluster
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: E2_HIGHCPU_8    # Maven + Docker build benefits from more cores
+
+images:
+  - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/flight-price-agent:${SHORT_SHA}'
+  - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/flight-price-agent:latest'

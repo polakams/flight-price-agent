@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flight-agent-config
+  namespace: flight-agent
+  labels:
+    app: flight-price-agent
+data:
+  # ── Replace before applying ────────────────────────────────────────────────
+  GCP_PROJECT_ID: "YOUR_GCP_PROJECT_ID"
+  # ──────────────────────────────────────────────────────────────────────────
+
+  # Activates application-prod.yml (Actuator K8s probes, npx /tmp cache)
+  SPRING_PROFILES_ACTIVE: "prod"
+
+  SERVER_PORT: "8080"
+
+  # Price check schedule – every 6 hours
+  FLIGHTAGENT_CHECK_CRON: "0 0 */6 * * *"
+
+  # MongoDB database name – matches your Atlas cluster's database
+  MONGODB_DATABASE: "flightagent"
+
+  # Vertex AI region
+  SPRING_AI_VERTEX_AI_GEMINI_LOCATION: "us-central1"

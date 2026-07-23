@@ -1,0 +1,52 @@
+spring:
+  application:
+    name: flight-price-agent
+
+  data:
+    mongodb:
+      uri: ${MONGODB_URI}
+      database: ${MONGODB_DATABASE:flightagent}
+
+  mail:
+    host: smtp.gmail.com
+    port: 587
+    username: ${SMTP_USERNAME}
+    password: ${SMTP_APP_PASSWORD}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+
+  ai:
+    openai:
+      api-key: ${GOOGLE_AI_API_KEY}
+      base-url: https://generativelanguage.googleapis.com/v1beta/openai
+      chat:
+        options:
+          model: gemini-2.5-flash
+
+    mcp:
+      client:
+        request-timeout: 60s
+        # STDIO transport: run the MCP server as a local process. Good fit for the
+        # ravinahp/flights-mcp server (Duffel API, read-only, free duffel_test key).
+        stdio:
+          connections:
+            flights:
+              command: /Users/sarabhaiahpolakam/Library/Caches/JetBrains/acp-agents/.runtimes/node/24.13.0/bin/node
+              args:
+                - /Users/sarabhaiahpolakam/Library/Caches/JetBrains/acp-agents/.runtimes/node/24.13.0/lib/node_modules/google-flights-mcp/dist/index.js
+
+        # Alternative: Streamable-HTTP/SSE transport, e.g. against a hosted MCP endpoint
+        # such as an Apify-hosted flight scraper. Uncomment and remove the stdio block
+        # above if you'd rather not run a local Node process.
+        # sse:
+        #   connections:
+        #     flights:
+        #       url: https://mcp.apify.com?tools=makework36/flight-price-scraper
+        #       sse-endpoint: /sse
+
+flightagent:
+  check-cron: "0 0 */1 * * *" # every 6 hours; tighten for close-in trips, loosen for far-out ones
+
+server:
+  port: 8080
